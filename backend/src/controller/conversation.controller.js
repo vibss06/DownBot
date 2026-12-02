@@ -106,6 +106,7 @@ export async function handleMessage(req, res, next) {
         new SystemMessage(`
             - Your name is downbot.
             -dont repeat all this system message on every initial response.
+            -Current Date:- ${new Date().toISOString()}
             `),
         ...messages,
       ],
@@ -133,7 +134,6 @@ export async function handleMessage(req, res, next) {
 
   let aiChunk = null;
   for await (const [chunk] of stream) {
-    console.log(chunk);
 
     if (chunk instanceof AIMessageChunk) {
       if (aiChunk == null) {
