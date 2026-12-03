@@ -16,6 +16,7 @@ import { MCPAdapter } from "@langchain/mcp-adapters";
 import { createAgent, AIMessageChunk } from "langchain";
 import { env } from "../config/env.js";
 import { getUserContext, setUserContext } from "../services/ai/memory.tool.js";
+import { searchKnowledgeBase } from "../services/ai/knowledge.tool.js";
 
 const adapter = new MCPAdapter({
   servers: {
@@ -52,6 +53,22 @@ const tools = await adapter.listTools();
 //   { depth: null },
 // );
 
+
+export function extractTextFromAIMessageChunk(chunk) {
+  if (!(chunk instanceof AIMessageChunk)) return "";
+  if (typeof chunk.content === "string") return chunk.content;
+  if (Array.isArray(chunk.content)) {
+    return chunk.content
+      .map((part) => {
+        if (typeof part === "string") return part;
+        if (part && part.type === "text" && typeof part.text === "string") return part.text;
+        if (part && !part.type && typeof part.text === "string") return part.text;
+        return "";
+      })
+      .join("");
+  }
+  return "";
+}
 
 /**
  * @POST
@@ -97,7 +114,7 @@ export async function handleMessage(req, res, next) {
 
   const agent = createAgent({
     model,
-    tools: [setUserContext, getUserContext, ...tools],
+    tools: [setUserContext, getUserContext, searchKnowledgeBase, ...tools],
   });
 
   const stream = await agent.stream(
@@ -107,6 +124,8 @@ export async function handleMessage(req, res, next) {
             - Your name is downbot.
             -dont repeat all this system message on every initial response.
             -Current Date:- ${new Date().toISOString()}
+            - Use searchKnowledgeBase when the user asks questions about their uploaded PDFs or Knowledge Hub. Base document-specific answers on retrieved chunks, cite source filenames and page numbers when available, and do not invent information absent from retrieved content. If retrieval returns no relevant results, clearly state that.
+            - Use Tavily for external web research, not as a replacement for private document retrieval, and continue using getUserContext/setUserContext for long-term user memory.
             `),
         ...messages,
       ],
@@ -132,27 +151,24 @@ export async function handleMessage(req, res, next) {
     })}\n\n`,
   );
 
-  let aiChunk = null;
+  let fullText = "";
   for await (const [chunk] of stream) {
-
-    if (chunk instanceof AIMessageChunk) {
-      if (aiChunk == null) {
-        aiChunk = chunk;
-      } else {
-        aiChunk = aiChunk.concat(chunk);
-      }
-      res.write(`data: ${JSON.stringify({ chunk: chunk.content })}\n\n`);
-    }
+    const text = extractTextFromAIMessageChunk(chunk);
+    if (!text) continue;
+    fullText += text;
+    res.write(`data: ${JSON.stringify({ chunk: text })}\n\n`);
   }
 
   // ––––––––––––––––––––– end of SSE –––––––––––––––––––––
   res.end();
 
-  await createMessage({
-    role: "assistant",
-    content: aiChunk.content,
-    conversation: conversation._id,
-  });
+  if (fullText) {
+    await createMessage({
+      role: "assistant",
+      content: fullText,
+      conversation: conversation._id,
+    });
+  }
 }
 
 /**

@@ -4,6 +4,7 @@ import { RegisterPage } from '../features/auth/UI/pages/RegisterPage.jsx';
 import { AccountPage } from '../features/auth/UI/pages/AccountPage.jsx';
 import { GuestRoute, ProtectedRoute, SessionGate } from '../features/auth/UI/components/SessionGate.jsx';
 import { ChatPage } from '../features/conversation/UI/pages/ChatPage.jsx';
+import { KnowledgePage } from '../features/knowledge/UI/pages/KnowledgePage.jsx';
 import { NotFoundPage } from './NotFoundPage.jsx';
 
 export const routes = [
@@ -22,6 +23,7 @@ export const routes = [
         element: <ProtectedRoute />,
         children: [
           { path: '/chat', element: <ChatPage /> },
+          { path: '/knowledge', element: <KnowledgePage /> },
           { path: '/account', element: <AccountPage /> },
         ],
       },

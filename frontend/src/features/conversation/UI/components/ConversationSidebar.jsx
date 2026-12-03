@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Link } from 'react-router';
-import { LogOut, MessageSquare, Plus, RotateCw, UserRound, X } from 'lucide-react';
+import { BookOpen, LogOut, MessageSquare, Plus, RotateCw, UserRound, X } from 'lucide-react';
 import { Brand } from '../../../auth/UI/components/Brand.jsx';
 import { Spinner } from '../../../auth/UI/components/Feedback.jsx';
 import { useSignOut } from '../../../auth/Hooks/useAuth.js';
@@ -100,10 +100,13 @@ export const ConversationSidebar = memo(function ConversationSidebar({ open, onC
             <X size={18} />
           </button>
         </div>
-        <div className="px-3 pb-3">
+        <div className="space-y-2 px-3 pb-3">
           <button type="button" onClick={startNew} className="button-secondary w-full gap-2 px-4 text-sm">
             <Plus size={16} /> New chat
           </button>
+          <Link to="/knowledge" onClick={onClose} className="button-secondary w-full gap-2 px-4 text-sm">
+            <BookOpen size={16} /> Knowledge Hub
+          </Link>
         </div>
         <p className="eyebrow px-6 pt-3 pb-2">Conversations</p>
         <nav className="flex-1 overflow-y-auto px-3 pb-4">

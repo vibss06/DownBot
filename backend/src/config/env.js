@@ -38,5 +38,8 @@ export const env = Object.freeze({
   GROQ_API_KEY: process.env.GROQ_API_KEY,
   TAVILY_URL: process.env.TAVILY_URL,
   COHERE_API_KEY: process.env.COHERE_API_KEY,
+  COHERE_EMBED_MODEL: process.env.COHERE_EMBED_MODEL || "embed-v5.0-fast",
+  PINECONE_API_KEY: process.env.PINECONE_API_KEY,
+  PINECONE_INDEX: process.env.PINECONE_INDEX,
   TAVILY_API_KEY: process.env.TAVILY_API_KEY,
 });

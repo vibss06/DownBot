@@ -39,7 +39,12 @@ export async function generateTitle(message) {
 
   const humanMessage = new HumanMessage(message);
 
-  const response = await structureModel.invoke([systemMessage, humanMessage]);
-
-  return response;
+  try {
+    const response = await structureModel.invoke([systemMessage, humanMessage]);
+    return response;
+  } catch (error) {
+    console.error("Title generation failed, using fallback:", error.message);
+    const fallback = message.trim().slice(0, 60) || "New conversation";
+    return { title: fallback };
+  }
 }
