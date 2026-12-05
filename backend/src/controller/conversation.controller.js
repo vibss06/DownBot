@@ -17,6 +17,7 @@ import { createAgent, AIMessageChunk } from "langchain";
 import { env } from "../config/env.js";
 import { getUserContext, setUserContext } from "../services/ai/memory.tool.js";
 import { searchKnowledgeBase } from "../services/ai/knowledge.tool.js";
+import { openClawResearch } from "../services/ai/openclaw.tool.js";
 
 const adapter = new MCPAdapter({
   servers: {
@@ -112,9 +113,14 @@ export async function handleMessage(req, res, next) {
     conversation: conversation._id,
   });
 
+  const abortController = new AbortController();
+  res.on("close", () => {
+    if (!res.writableEnded) abortController.abort();
+  });
+
   const agent = createAgent({
     model,
-    tools: [setUserContext, getUserContext, searchKnowledgeBase, ...tools],
+    tools: [setUserContext, getUserContext, searchKnowledgeBase, openClawResearch, ...tools],
   });
 
   const stream = await agent.stream(
@@ -126,12 +132,14 @@ export async function handleMessage(req, res, next) {
             -Current Date:- ${new Date().toISOString()}
             - Use searchKnowledgeBase when the user asks questions about their uploaded PDFs or Knowledge Hub. Base document-specific answers on retrieved chunks, cite source filenames and page numbers when available, and do not invent information absent from retrieved content. If retrieval returns no relevant results, clearly state that.
             - Use Tavily for external web research, not as a replacement for private document retrieval, and continue using getUserContext/setUserContext for long-term user memory.
+            - Use openClawResearch for deep browser-based web research when multi-page navigation or JavaScript-rendered pages are needed beyond quick Tavily snippets. Pass only the external research query (never private user data), and never fabricate results if openClawResearch is unavailable or fails.
             `),
         ...messages,
       ],
     },
     {
       streamMode: "messages",
+      signal: abortController.signal,
       configurable: {
         userId: user.id,
       },

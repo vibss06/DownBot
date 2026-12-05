@@ -29,6 +29,37 @@ if (process.env.ACCESS_TOKEN_SECRET === process.env.REFRESH_TOKEN_SECRET) {
   throw new Error("Access and refresh token secrets must be different");
 }
 
+const openClawGatewayUrl = process.env.OPENCLAW_GATEWAY_URL?.trim() || "";
+if (openClawGatewayUrl) {
+  let parsed;
+  try {
+    parsed = new URL(openClawGatewayUrl);
+  } catch {
+    throw new Error("OPENCLAW_GATEWAY_URL must be a valid URL");
+  }
+  const isLoopback = parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost";
+  if (
+    parsed.protocol !== "http:" ||
+    !isLoopback ||
+    parsed.port !== "18789" ||
+    parsed.username ||
+    parsed.password ||
+    (parsed.pathname !== "/" && parsed.pathname !== "") ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    throw new Error(
+      "OPENCLAW_GATEWAY_URL must be http://127.0.0.1:18789 or http://localhost:18789",
+    );
+  }
+}
+
+const parsedOpenClawTimeout = Number(process.env.OPENCLAW_TIMEOUT_MS || 90000);
+const openClawTimeoutMs =
+  Number.isFinite(parsedOpenClawTimeout) && parsedOpenClawTimeout > 0
+    ? parsedOpenClawTimeout
+    : 90000;
+
 export const env = Object.freeze({
   nodeEnv,
   port,
@@ -42,4 +73,8 @@ export const env = Object.freeze({
   PINECONE_API_KEY: process.env.PINECONE_API_KEY,
   PINECONE_INDEX: process.env.PINECONE_INDEX,
   TAVILY_API_KEY: process.env.TAVILY_API_KEY,
+  OPENCLAW_GATEWAY_URL: openClawGatewayUrl,
+  OPENCLAW_GATEWAY_TOKEN: process.env.OPENCLAW_GATEWAY_TOKEN?.trim() || "",
+  OPENCLAW_AGENT_ID: process.env.OPENCLAW_AGENT_ID?.trim() || "main",
+  OPENCLAW_TIMEOUT_MS: openClawTimeoutMs,
 });
