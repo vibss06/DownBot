@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { routes } from '../../../app/routes.jsx';
 import authReducer, { sessionCleared, sessionReceived } from '../../auth/State/auth.slice.js';
 import conversationReducer from '../State/conversation.slice.js';
+import { ConversationApiError } from '../API/conversation.api.js';
 import { conversationApi } from '../Hooks/client.js';
 
 vi.mock('../../auth/Hooks/session.js', () => ({
@@ -14,7 +15,7 @@ vi.mock('../../auth/Hooks/session.js', () => ({
   authApi: { logout: vi.fn() },
 }));
 vi.mock('../Hooks/client.js', () => ({
-  conversationApi: { list: vi.fn(), messages: vi.fn(), send: vi.fn() },
+  conversationApi: { list: vi.fn(), messages: vi.fn(), send: vi.fn(), sendReport: vi.fn() },
 }));
 
 function setup() {
@@ -113,5 +114,99 @@ describe('chat page', () => {
     expect(store.getState().conversation).toEqual({
       conversation: [], currentConversation: null, messages: {}, aiLatestMessage: null,
     });
+  });
+
+  it('shows Send Research Report only on the latest completed assistant message and delivers via registered email', async () => {
+    const { user } = setup();
+    conversationApi.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'First question' },
+      { id: 'm2', role: 'assistant', content: 'First answer' },
+      { id: 'm3', role: 'user', content: 'Follow up' },
+      { id: 'm4', role: 'assistant', content: 'Latest research summary' },
+    ]);
+
+    await user.click(await screen.findByRole('button', { name: 'Older chat' }));
+    await screen.findByText('Latest research summary');
+
+    const reportButtons = screen.getAllByRole('button', { name: 'Send Research Report' });
+    expect(reportButtons).toHaveLength(1);
+
+    // Hide report button while streaming a new message
+    const stream = controllableSend();
+    await user.type(screen.getByLabelText('Message Downbot'), 'Another query{Enter}');
+    expect(screen.queryByRole('button', { name: 'Send Research Report' })).toBeNull();
+
+    await act(async () => {
+      stream.onToken('Streamed reply');
+      stream.finish();
+    });
+
+    const sendButtonAfterStream = await screen.findByRole('button', { name: 'Send Research Report' });
+    await user.click(sendButtonAfterStream);
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('a@b.co')).toBeVisible();
+
+    let resolveReport;
+    conversationApi.sendReport.mockImplementation(
+      () => new Promise((resolve) => { resolveReport = resolve; }),
+    );
+
+    await user.click(within(dialog).getByRole('button', { name: 'Send Report' }));
+    expect(within(dialog).getByRole('button', { name: /Sending report/i })).toBeDisabled();
+    expect(conversationApi.sendReport).toHaveBeenCalledWith({
+      conversationId: 'c1',
+      recipientMode: 'registered',
+      customEmail: undefined,
+    });
+
+    await act(async () => {
+      resolveReport({
+        conversationId: 'c1',
+        topic: 'Older chat',
+        recipientEmail: 'a@b.co',
+        documentUrl: 'https://docs.google.com/document/d/doc123/edit',
+      });
+    });
+
+    const docLink = await within(dialog).findByRole('link', { name: /View Google Doc/i });
+    expect(docLink).toHaveAttribute('href', 'https://docs.google.com/document/d/doc123/edit');
+  });
+
+  it('validates custom email and displays timeout guidance on 504 error', async () => {
+    const { user } = setup();
+    conversationApi.messages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'Research AI' },
+      { id: 'm2', role: 'assistant', content: 'AI research findings' },
+    ]);
+
+    await user.click(await screen.findByRole('button', { name: 'Older chat' }));
+    await user.click(await screen.findByRole('button', { name: 'Send Research Report' }));
+
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByLabelText(/Custom email/i));
+    await user.type(within(dialog).getByLabelText(/Recipient email address/i), 'not-an-email');
+    await user.click(within(dialog).getByRole('button', { name: 'Send Report' }));
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Enter a valid email address.');
+    expect(conversationApi.sendReport).not.toHaveBeenCalled();
+
+    conversationApi.sendReport.mockRejectedValue(
+      new ConversationApiError('Timed out', 504),
+    );
+
+    const input = within(dialog).getByLabelText(/Recipient email address/i);
+    await user.clear(input);
+    await user.type(input, 'colleague@example.com');
+    await user.click(within(dialog).getByRole('button', { name: 'Send Report' }));
+
+    expect(conversationApi.sendReport).toHaveBeenCalledWith({
+      conversationId: 'c1',
+      recipientMode: 'custom',
+      customEmail: 'colleague@example.com',
+    });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /check Google Drive or your email before trying again/i,
+    );
   });
 });

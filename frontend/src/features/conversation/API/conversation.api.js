@@ -131,5 +131,38 @@ export function createConversationApi({ getAccessToken, refresh, onExpired, fetc
         }
       }
     },
+    /**
+     * Triggers n8n Research Report Delivery for the latest completed assistant response.
+     */
+    async sendReport({ conversationId, recipientMode, customEmail }) {
+      const body = { recipientMode };
+      if (recipientMode === 'custom') {
+        body.customEmail = customEmail;
+      }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 65000);
+
+      try {
+        const response = await request(`/${encodeURIComponent(conversationId)}/report`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
+        const { data } = await response.json();
+        return data;
+      } catch (error) {
+        if (error?.name === 'AbortError') {
+          throw new ConversationApiError(
+            'Report delivery timed out. Please check Google Drive or your email before trying again.',
+            504,
+          );
+        }
+        throw error;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    },
   };
 }

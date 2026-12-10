@@ -10,6 +10,8 @@ import {
   findMessagesByConversation,
   createMessage,
 } from "../DAO/message.dao.js";
+import { findUserById } from "../DAO/user.dao.js";
+import { deliverResearchReport } from "../services/n8n/report.service.js";
 import model from "../services/ai/main.service.js";
 import { HumanMessage, AIMessage, SystemMessage } from "langchain";
 import { MCPAdapter } from "@langchain/mcp-adapters";
@@ -215,4 +217,92 @@ export async function getMessagesByConversation(req, res, next) {
   // .filter(message => message.role !== "tool")
 
   return sendSuccess(res, 200, "Messages fetched successfully", { messages });
+}
+
+const inFlightReportDeliveries = new Set();
+
+/**
+ * @POST
+ * @route /api/v1/conversation/:conversationId/report
+ * @desc Deliver the latest completed research report for a conversation via n8n
+ */
+export async function handleSendReport(req, res) {
+  const { conversationId } = req.params;
+  const { recipientMode, customEmail } = req.body;
+  const userId = req.user.id;
+  const lockKey = `${userId}:${conversationId}`;
+
+  if (inFlightReportDeliveries.has(lockKey)) {
+    throw new AppError(
+      409,
+      "A report delivery for this conversation is already in progress.",
+    );
+  }
+
+  inFlightReportDeliveries.add(lockKey);
+
+  try {
+    const conversation = await findConversationByIdAndUser(
+      conversationId,
+      userId,
+    );
+    if (!conversation) {
+      throw new AppError(404, "Conversation not found");
+    }
+
+    const messages = await findMessagesByConversation(conversation._id);
+    let latestAssistantMessage = null;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const msg = messages[i];
+      if (
+        msg.role === "assistant" &&
+        typeof msg.content === "string" &&
+        msg.content.trim().length > 0
+      ) {
+        latestAssistantMessage = msg;
+        break;
+      }
+    }
+
+    if (!latestAssistantMessage) {
+      throw new AppError(
+        400,
+        "No completed research response found in this conversation.",
+      );
+    }
+
+    const userRecord = await findUserById(userId);
+    if (!userRecord) {
+      throw new AppError(401, "Authentication required");
+    }
+
+    let recipientEmail = "";
+    if (recipientMode === "registered") {
+      recipientEmail = userRecord.email;
+    } else if (recipientMode === "custom") {
+      recipientEmail = customEmail;
+    } else {
+      throw new AppError(422, "Recipient mode must be registered or custom");
+    }
+
+    const topic =
+      (typeof conversation.title === "string" && conversation.title.trim()) ||
+      "Research Report";
+
+    const result = await deliverResearchReport({
+      topic,
+      recipientEmail,
+      userName: userRecord.name,
+      researchContent: latestAssistantMessage.content,
+    });
+
+    return sendSuccess(res, 200, "Research report delivered successfully", {
+      conversationId: String(conversation._id),
+      topic,
+      recipientEmail,
+      documentUrl: result.documentUrl,
+    });
+  } finally {
+    inFlightReportDeliveries.delete(lockKey);
+  }
 }

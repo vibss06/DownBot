@@ -1,10 +1,16 @@
-import { memo, useLayoutEffect, useRef } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
-import { RotateCw, Sparkles } from 'lucide-react';
+import { FileText, RotateCw, Sparkles } from 'lucide-react';
 import { ErrorMessage, Spinner } from '../../../auth/UI/components/Feedback.jsx';
 import { MarkdownMessage } from './MarkdownMessage.jsx';
-import { useCurrentMessages } from '../../Hooks/useConversation.js';
-import { selectCurrentAiMessage, selectHasCurrentAiMessage } from '../../State/conversation.slice.js';
+import { SendReportModal } from './SendReportModal.jsx';
+import { useCurrentMessages, useSendReport } from '../../Hooks/useConversation.js';
+import {
+  selectCurrentAiMessage,
+  selectCurrentConversationId,
+  selectHasCurrentAiMessage,
+  selectIsStreaming,
+} from '../../State/conversation.slice.js';
 
 const SCROLL_SELECTOR = '[data-chat-scroll]';
 const STICK_THRESHOLD = 160;
@@ -17,7 +23,12 @@ function AssistantAvatar() {
   );
 }
 
-export const MessageBubble = memo(function MessageBubble({ role, content }) {
+export const MessageBubble = memo(function MessageBubble({
+  role,
+  content,
+  showReportAction = false,
+  onOpenReport,
+}) {
   if (role === 'user') {
     return (
       <article aria-label="You" className="flex justify-end">
@@ -28,7 +39,21 @@ export const MessageBubble = memo(function MessageBubble({ role, content }) {
   return (
     <article aria-label="Downbot" className="flex gap-4">
       <AssistantAvatar />
-      <div className="min-w-0 flex-1 pt-0.5"><MarkdownMessage content={content} /></div>
+      <div className="min-w-0 flex-1 space-y-4 pt-0.5">
+        <MarkdownMessage content={content} />
+        {showReportAction && (
+          <div>
+            <button
+              type="button"
+              onClick={onOpenReport}
+              className="button-secondary gap-2 px-3.5 text-xs"
+            >
+              <FileText size={14} />
+              <span>Send Research Report</span>
+            </button>
+          </div>
+        )}
+      </div>
     </article>
   );
 });
@@ -85,9 +110,11 @@ function EmptyState() {
   );
 }
 
-function MessageList() {
+function MessageList({ onOpenReport }) {
   const { messages, loading, error, retry } = useCurrentMessages();
   const hasAiMessage = useSelector(selectHasCurrentAiMessage);
+  const isStreaming = useSelector(selectIsStreaming);
+  const conversationId = useSelector(selectCurrentConversationId);
   const ref = useRef(null);
   const count = messages.length;
   const firstId = messages[0]?.id;
@@ -110,20 +137,73 @@ function MessageList() {
     );
   }
   if (messages.length === 0 && !hasAiMessage) return <EmptyState />;
+
+  let latestAssistantIndex = -1;
+  if (!isStreaming && conversationId) {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const msg = messages[i];
+      if (msg.role === 'assistant' && typeof msg.content === 'string' && msg.content.trim().length > 0) {
+        latestAssistantIndex = i;
+        break;
+      }
+    }
+  }
+
   return (
     <div ref={ref} className="flex flex-col gap-12">
-      {messages.map((message) => <MessageBubble key={message.id} role={message.role} content={message.content} />)}
+      {messages.map((message, index) => (
+        <MessageBubble
+          key={message.id}
+          role={message.role}
+          content={message.content}
+          showReportAction={index === latestAssistantIndex}
+          onOpenReport={onOpenReport}
+        />
+      ))}
     </div>
   );
 }
 
 export function MessageThread() {
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const {
+    registeredEmail,
+    status,
+    error,
+    documentUrl,
+    deliveredEmail,
+    sendReport,
+    reset,
+  } = useSendReport();
+
+  const openReportModal = useCallback(() => {
+    reset();
+    setReportModalOpen(true);
+  }, [reset]);
+
+  const closeReportModal = useCallback(() => {
+    if (status === 'sending') return;
+    setReportModalOpen(false);
+    reset();
+  }, [status, reset]);
+
   return (
     <section data-chat-scroll aria-label="Messages" className="flex flex-1 flex-col overflow-y-auto">
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-12 px-6 py-12 sm:px-10 sm:py-16">
-        <MessageList />
+        <MessageList onOpenReport={openReportModal} />
         <StreamingMessage />
       </div>
+      {reportModalOpen && (
+        <SendReportModal
+          onClose={closeReportModal}
+          registeredEmail={registeredEmail}
+          status={status}
+          error={error}
+          documentUrl={documentUrl}
+          deliveredEmail={deliveredEmail}
+          onSubmit={sendReport}
+        />
+      )}
     </section>
   );
 }

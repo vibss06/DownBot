@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { conversationApi } from './client.js';
-import { getConversationError } from '../API/conversation.api.js';
+import { ConversationApiError, getConversationError } from '../API/conversation.api.js';
 import {
   NEW_CONVERSATION_KEY, aiMessageCompleted, aiMessageFailed, aiTokenReceived, conversationStarted,
   conversationsLoaded, messagesLoaded, selectCanSend, selectCurrentConversationId, selectCurrentMessages,
@@ -121,5 +121,84 @@ export function useCurrentMessages() {
       setFailure(null);
       setAttempt((value) => value + 1);
     },
+  };
+}
+
+const INITIAL_REPORT_STATE = {
+  conversationId: null,
+  status: 'idle',
+  error: null,
+  documentUrl: null,
+  deliveredEmail: null,
+};
+
+/** Manages report delivery state and double-submit protection for the active conversation. */
+export function useSendReport() {
+  const conversationId = useSelector(selectCurrentConversationId);
+  const registeredEmail = useSelector((state) => state.auth.user?.email ?? '');
+  const [reportState, setReportState] = useState(INITIAL_REPORT_STATE);
+  const inFlightRef = useRef(false);
+
+  const activeState = reportState.conversationId === conversationId
+    ? reportState
+    : INITIAL_REPORT_STATE;
+
+  const reset = useCallback(() => {
+    if (inFlightRef.current) return;
+    setReportState(INITIAL_REPORT_STATE);
+  }, []);
+
+  const sendReport = useCallback(async ({ recipientMode, customEmail }) => {
+    if (!conversationId || inFlightRef.current) return false;
+
+    inFlightRef.current = true;
+    setReportState({
+      conversationId,
+      status: 'sending',
+      error: null,
+      documentUrl: null,
+      deliveredEmail: null,
+    });
+
+    try {
+      const data = await conversationApi.sendReport({
+        conversationId,
+        recipientMode,
+        customEmail,
+      });
+      setReportState({
+        conversationId,
+        status: 'success',
+        error: null,
+        documentUrl: data?.documentUrl ?? null,
+        deliveredEmail: data?.recipientEmail ?? null,
+      });
+      return true;
+    } catch (failure) {
+      const message = failure instanceof ConversationApiError && failure.status === 504
+        ? 'Report delivery timed out. Please check Google Drive or your email before trying again.'
+        : getConversationError(failure);
+      setReportState({
+        conversationId,
+        status: 'error',
+        error: message,
+        documentUrl: null,
+        deliveredEmail: null,
+      });
+      return false;
+    } finally {
+      inFlightRef.current = false;
+    }
+  }, [conversationId]);
+
+  return {
+    conversationId,
+    registeredEmail,
+    status: activeState.status,
+    error: activeState.error,
+    documentUrl: activeState.documentUrl,
+    deliveredEmail: activeState.deliveredEmail,
+    sendReport,
+    reset,
   };
 }

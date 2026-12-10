@@ -60,6 +60,25 @@ const openClawTimeoutMs =
     ? parsedOpenClawTimeout
     : 90000;
 
+const n8nWebhookUrl = process.env.N8N_WEBHOOK_URL?.trim() || "";
+if (n8nWebhookUrl) {
+  let parsedN8nUrl;
+  try {
+    parsedN8nUrl = new URL(n8nWebhookUrl);
+  } catch {
+    throw new Error("N8N_WEBHOOK_URL must be a valid URL");
+  }
+  if (!["http:", "https:"].includes(parsedN8nUrl.protocol)) {
+    throw new Error("N8N_WEBHOOK_URL must use http or https");
+  }
+}
+
+const parsedN8nTimeout = Number(process.env.N8N_TIMEOUT_MS || 60000);
+const n8nTimeoutMs =
+  Number.isFinite(parsedN8nTimeout) && parsedN8nTimeout > 0
+    ? parsedN8nTimeout
+    : 60000;
+
 export const env = Object.freeze({
   nodeEnv,
   port,
@@ -77,4 +96,7 @@ export const env = Object.freeze({
   OPENCLAW_GATEWAY_TOKEN: process.env.OPENCLAW_GATEWAY_TOKEN?.trim() || "",
   OPENCLAW_AGENT_ID: process.env.OPENCLAW_AGENT_ID?.trim() || "main",
   OPENCLAW_TIMEOUT_MS: openClawTimeoutMs,
+  N8N_WEBHOOK_URL: n8nWebhookUrl,
+  N8N_WEBHOOK_SECRET: process.env.N8N_WEBHOOK_SECRET?.trim() || "",
+  N8N_TIMEOUT_MS: n8nTimeoutMs,
 });
