@@ -33,7 +33,36 @@ const adapter = new MCPAdapter({
 });
 
 
-const tools = await adapter.listTools();
+let cachedMcpTools = null;
+let mcpToolsPromise = null;
+
+/**
+ * Lazily discovers and caches Tavily MCP tools on first use, falling back to
+ * an empty list on failure so future requests can retry.
+ */
+async function getMcpTools() {
+  if (cachedMcpTools) return cachedMcpTools;
+  if (mcpToolsPromise) return mcpToolsPromise;
+
+  mcpToolsPromise = adapter
+    .listTools()
+    .then((discovered) => {
+      cachedMcpTools = Array.isArray(discovered) ? discovered : [];
+      return cachedMcpTools;
+    })
+    .catch((error) => {
+      console.warn(
+        "Tavily MCP tool discovery unavailable; continuing without MCP tools:",
+        error?.message || "Unknown error",
+      );
+      return [];
+    })
+    .finally(() => {
+      mcpToolsPromise = null;
+    });
+
+  return mcpToolsPromise;
+}
 
 
 // console.log(
@@ -120,9 +149,11 @@ export async function handleMessage(req, res, next) {
     if (!res.writableEnded) abortController.abort();
   });
 
+  const mcpTools = await getMcpTools();
+
   const agent = createAgent({
     model,
-    tools: [setUserContext, getUserContext, searchKnowledgeBase, openClawResearch, ...tools],
+    tools: [setUserContext, getUserContext, searchKnowledgeBase, openClawResearch, ...mcpTools],
   });
 
   const stream = await agent.stream(

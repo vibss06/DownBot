@@ -121,7 +121,7 @@ export async function runOpenClawResearch({
       },
       body: JSON.stringify({
         model: `openclaw/${resolvedAgentId}`,
-        input: trimmedQuery,
+        input: [{ role: "user", content: trimmedQuery }],
       }),
       signal: controller.signal,
     });
