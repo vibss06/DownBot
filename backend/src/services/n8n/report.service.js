@@ -50,7 +50,6 @@ export async function deliverResearchReport({
   const timeoutHandle = setTimeout(() => {
     controller.abort();
   }, effectiveTimeout);
-  timeoutHandle.unref?.();
 
   const headers = {
     'Content-Type': 'application/json',
