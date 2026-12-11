@@ -109,7 +109,6 @@ export async function runOpenClawResearch({
     timedOut = true;
     controller.abort();
   }, effectiveTimeout);
-  timeoutHandle.unref?.();
 
   try {
     const response = await fetchImpl(endpoint, {

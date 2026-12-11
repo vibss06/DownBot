@@ -21,31 +21,34 @@ import { getUserContext, setUserContext } from "../services/ai/memory.tool.js";
 import { searchKnowledgeBase } from "../services/ai/knowledge.tool.js";
 import { openClawResearch } from "../services/ai/openclaw.tool.js";
 
-const adapter = new MCPAdapter({
-  servers: {
-    tavily: {
-      url: env.TAVILY_URL,
-      headers: {
-        Authorization: `Bearer ${env.TAVILY_API_KEY}`,
-      },
-    },
-  },
-});
-
-
 let cachedMcpTools = null;
 let mcpToolsPromise = null;
 
 /**
- * Lazily discovers and caches Tavily MCP tools on first use, falling back to
- * an empty list on failure so future requests can retry.
+ * Lazily initializes MCPAdapter and caches Tavily MCP tools on first use,
+ * falling back to an empty list on failure so future requests can retry.
  */
 async function getMcpTools() {
   if (cachedMcpTools) return cachedMcpTools;
   if (mcpToolsPromise) return mcpToolsPromise;
 
-  mcpToolsPromise = adapter
-    .listTools()
+  mcpToolsPromise = Promise.resolve()
+    .then(() => {
+      if (!env.TAVILY_URL) {
+        throw new Error("TAVILY_URL is not configured");
+      }
+      const adapter = new MCPAdapter({
+        servers: {
+          tavily: {
+            url: env.TAVILY_URL,
+            headers: {
+              Authorization: `Bearer ${env.TAVILY_API_KEY}`,
+            },
+          },
+        },
+      });
+      return adapter.listTools();
+    })
     .then((discovered) => {
       cachedMcpTools = Array.isArray(discovered) ? discovered : [];
       return cachedMcpTools;
