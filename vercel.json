@@ -3,6 +3,10 @@
     {
       "source": "/api/:path*",
       "destination": "https://downbot-backend-os9r.onrender.com/api/:path*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }
