@@ -1,136 +1,157 @@
-# Downbot
+# DownBot
 
-A calm, authentication-only starting point for a future multi-model AI chat app.
-Includes registration, login, rotating sessions, a protected account page, and logout.
-No chat, OAuth, email verification, or password-reset functionality is implemented.
+DownBot is a full-stack, multi-model AI chat and research assistant built with React, Express, MongoDB, LangChain, Cohere/Groq, Pinecone, Tavily MCP, OpenClaw, and n8n.
 
-## Run locally
+## Features
 
-Requirements: Node.js **22.22+** and MongoDB. The backend itself uses plain JavaScript
-ES modules; the Node minimum accommodates the frontend tooling.
+- **Authentication & Sessions:** Registration, login, rotating HTTP-only refresh cookies (`7d`), in-memory access JWTs (`15m`), protected routes, and logout.
+- **Streaming AI Chat:** Server-Sent Events (SSE) chat with persistent conversation history, auto-generated conversation titles, and GitHub-flavored Markdown rendering.
+- **Knowledge Hub (RAG):** PDF upload, text extraction/chunking, Cohere embeddings, Pinecone vector indexing (scoped per user), document listing, and deletion.
+- **Agent Tools:**
+  - Long-term user memory (`getUserContext` / `setUserContext`) stored in MongoDB.
+  - Private Knowledge Hub retrieval (`searchKnowledgeBase`).
+  - External web research via lazy-initialized Tavily MCP (`@langchain/mcp-adapters`).
+  - Deep browser-based web research via local OpenClaw Gateway (`openClawResearch`).
+- **Research Report Delivery:** One-click delivery of the latest completed assistant response to a registered or custom email via an n8n webhook.
+
+## Technology Stack
+
+- **Frontend:** React 19, Vite 7, Redux Toolkit, React Router 8, Tailwind CSS v4, Axios, `react-markdown`, `remark-gfm`, Lucide icons.
+- **Backend:** Node.js 22+ (ESM), Express 5, Mongoose 8, `jsonwebtoken`, `bcryptjs`, `express-validator`, `express-rate-limit`, `multer`, `pdf-parse`.
+- **AI & Data:** LangChain, `@langchain/openai` (Cohere compatibility API), `@langchain/groq`, `@langchain/cohere`, `@langchain/mcp-adapters`, Pinecone, MongoDB / MongoDB Atlas.
+- **Testing & Quality:** Node built-in test runner (`node --test`), Supertest, `mongodb-memory-server`, Vitest, React Testing Library, `axios-mock-adapter`, ESLint 9.
+- **Containers & Deployment:** Docker, Docker Compose, Nginx, GitHub Actions, Vercel (frontend + `/api/*` rewrite), Render (backend).
+
+## System Architecture
+
+```text
+Browser (React SPA)
+  ├─ Dev: Vite dev server (127.0.0.1:5173) ──proxy /api──▶ Express API (127.0.0.1:5001)
+  ├─ Docker: Nginx (:80) ───────────────────proxy /api──▶ backend:5001
+  └─ Prod: Vercel (vercel.json rewrite /api/:path*) ────▶ Render (Express API, trust proxy = 1)
+                                                             ├─ MongoDB Atlas (users, conversations, messages, documents, contexts)
+                                                             ├─ Cohere / Groq (LLM & embeddings)
+                                                             ├─ Pinecone (PDF vector index)
+                                                             ├─ Tavily MCP (lazy web search tools)
+                                                             ├─ OpenClaw Gateway (loopback :18789)
+                                                             └─ n8n Webhook (report delivery)
+```
+
+## Project Structure
+
+```text
+DownBot/
+├── .github/workflows/ci.yml   # GitHub Actions CI (lint, tests, build, Docker builds)
+├── .dockerignore
+├── docker-compose.yml         # Orchestrates backend (:5001) and frontend (:80)
+├── vercel.json                # Rewrites /api/:path* to Render backend
+├── eslint.config.js
+├── package.json               # npm workspaces: ["backend", "frontend"]
+├── backend/
+│   ├── Dockerfile             # node:22-alpine production image
+│   ├── .env.example
+│   ├── package.json
+│   ├── README.md              # Detailed backend API & service documentation
+│   ├── src/
+│   │   ├── app.js             # Express app (trust proxy = 1, JSON 16kb limit, routes, error handler)
+│   │   ├── server.js          # DB connection, HTTP server, graceful shutdown
+│   │   ├── config/            # env.js (startup validation), db.js
+│   │   ├── controller/        # auth, conversation, knowledge controllers
+│   │   ├── DAO/               # user, conversation, message, document, context DAOs
+│   │   ├── middleware/        # auth, error, notFound, upload, validate
+│   │   ├── models/            # Mongoose schemas
+│   │   ├── routes/            # /api/v1/auth, /api/v1/conversation, /api/v1/knowledge
+│   │   ├── services/          # ai/, rag/, research/, n8n/
+│   │   ├── types/             # JSDoc domain/response contracts
+│   │   ├── utils/             # AppError, apiResponse, asyncHandler, jwt
+│   │   └── validators/        # express-validator rules
+│   └── test/                  # 7 backend test suites (38 tests)
+└── frontend/
+    ├── Dockerfile             # Multi-stage node:22-alpine build -> nginx:alpine
+    ├── nginx.conf             # SPA fallback + /api proxy to backend:5001
+    ├── vite.config.js         # Dev proxy (/api -> 127.0.0.1:5001) & Vitest config
+    ├── package.json
+    └── src/
+        ├── app/               # routes.jsx, store.js, NotFoundPage.jsx
+        └── features/
+            ├── auth/          # API/, State/, Hooks/, UI/
+            ├── conversation/  # API/, State/, Hooks/, UI/
+            └── knowledge/     # API/, State/, Hooks/, UI/
+```
+
+Each frontend feature owns four layers (`API/`, `State/`, `Hooks/`, `UI/`): UI components never call Axios/fetch or dispatch Redux actions directly.
+
+## Local Installation & Setup
+
+Requirements: **Node.js >= 22.22.0** and **MongoDB** (local or MongoDB Atlas).
 
 ```sh
 npm install
 cp backend/.env.example backend/.env
+```
+
+Generate two distinct 32+ character secrets for `ACCESS_TOKEN_SECRET` and `REFRESH_TOKEN_SECRET`:
+
+```sh
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
-# Run the command twice. Put different values in ACCESS_TOKEN_SECRET and
-# REFRESH_TOKEN_SECRET in backend/.env. Start MongoDB and set MONGODB_URI.
+```
+
+Configure `backend/.env` with your MongoDB URI and API keys, then start both apps:
+
+```sh
 npm run dev
 ```
 
-Open **http://127.0.0.1:5173**. The API listens on port **5001** (avoiding macOS AirPlay's port 5000). Keep the same
-hostname while testing; switching between localhost and 127.0.0.1 changes cookies.
-Do not commit `.env` or use the same signing secret for both token types.
+Open **http://127.0.0.1:5173** (API listens on **http://localhost:5001**). Keep the same hostname while testing because switching between `localhost` and `127.0.0.1` changes cookie scope.
 
-## Architecture
+## Environment Variables (Names Only)
 
-```text
-backend/src/
-  routes/ -> controller/ -> DAO/ -> models/
-  config/       environment validation and database connection
-  middleware/   authentication, validation, centralized failures
-  validators/   express-validator rules
-  utils/        JWT, response helpers, AppError
-  types/        shared JavaScript JSDoc domain/response contracts
-  services/     reserved for future third-party integrations
+Validated in [backend/src/config/env.js](./backend/src/config/env.js):
 
-frontend/src/
-  app/          application routing and Redux store
-  features/auth/
-    API/        Axios requests and single-flight refresh/retry
-    State/      Redux Toolkit auth slice
-    Hooks/      form state, validation, API orchestration, session lifecycle
-    UI/         pages and presentational components
-```
+- **Required at startup:** `MONGODB_URI`, `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET`, `GROQ_API_KEY`
+- **Server:** `NODE_ENV`, `PORT` (default `5001`)
+- **AI & RAG:** `COHERE_API_KEY`, `COHERE_EMBED_MODEL` (default `embed-v5.0-fast`), `PINECONE_API_KEY`, `PINECONE_INDEX`
+- **Tavily MCP:** `TAVILY_URL`, `TAVILY_API_KEY`
+- **OpenClaw:** `OPENCLAW_GATEWAY_URL`, `OPENCLAW_GATEWAY_TOKEN`, `OPENCLAW_AGENT_ID` (default `main`), `OPENCLAW_TIMEOUT_MS` (default `90000`)
+- **n8n Report Delivery:** `N8N_WEBHOOK_URL`, `N8N_WEBHOOK_SECRET`, `N8N_TIMEOUT_MS` (default `60000`)
 
-Future features should each own these same four frontend layers. UI components
-never call Axios or dispatch Redux actions directly. Hooks connect API and State.
-The API layer receives session callbacks rather than importing the store.
-
-The backend follows the `backend-boilerplate` skill, deliberately adapted to
-**JavaScript**: `.js` files, JSDoc contracts, and Node's native watch mode replace
-TypeScript, declaration files, compilation, and `tsx`. No application service layer.
-
-## Proxy, cookies, and sessions
-
-All browser requests use relative `/api/v1/auth` URLs. Vite forwards `/api`:
-
-```js
-server: {
-  proxy: {
-    '/api': { target: 'http://127.0.0.1:5001', changeOrigin: true }
-  }
-}
-```
-
-There is **no CORS dependency or middleware**. If the backend port changes, update
-the target in [frontend/vite.config.js](./frontend/vite.config.js).
-
-- Access JWTs expire after 15 minutes and live only in Redux memory, not local or
-  session storage. Reload restores the session through the refresh cookie.
-- Refresh JWTs expire after seven days. The HTTP-only cookie uses `SameSite=Strict`,
-  path `/api/v1/auth`, and `Secure` in production.
-- One active refresh session per account. A new login replaces the previous one.
-- Rotation checks the stored token and uses an atomic compare-and-swap. Unique
-  JWT IDs prevent identical same-second tokens. Old cookies cannot be replayed.
-- Logout removes the stored refresh token and browser cookie. Already-issued
-  access tokens remain valid until their 15-minute expiry (stateless JWT behavior).
-- Concurrent refresh requests in one tab share a promise. Separate tabs/devices
-  do not coordinate rotations; a losing tab must sign in again.
-- Passwords use bcrypt with 10 rounds. Registration requires 8+ characters,
-  a letter, a number, and at most 72 UTF-8 bytes to avoid bcrypt truncation.
-- Failed login/registration attempts are rate limited to 30 per IP per 15 minutes.
-  The limiter is in-memory; use a shared store for multiple API instances.
-- Outages show actionable errors instead of silently appearing signed out.
-
-## Validation
+## Development Commands
 
 ```sh
-npm run lint
-npm test
-npm run build
+npm run dev      # Run backend (watch mode) and frontend concurrently
+npm run build    # Build frontend production bundle (frontend/dist)
+npm start        # Start backend in production mode
+npm run lint     # Run ESLint across the repository
+npm test         # Run backend and frontend test suites
 ```
 
-Backend tests launch an isolated MongoDB through `mongodb-memory-server`; the
-first run may download a MongoDB binary. An installed binary can be reused:
+## Testing Instructions
 
-```sh
-MONGOMS_SYSTEM_BINARY="$(command -v mongod)" npm test
-```
+- **Backend (`npm test -w backend`):** Runs 38 tests across 7 files using `node --test --test-concurrency=1` and `mongodb-memory-server` (external AI/research/n8n calls are mocked or not invoked).
+- **Frontend (`npm test -w frontend`):** Runs 21 tests across 4 files using Vitest, jsdom, React Testing Library, and `axios-mock-adapter`.
 
-Tests cover the auth lifecycle, generic credential errors, validation, safe
-response shapes, cookie options, token replay/concurrency, session revocation,
-Axios retry behavior, route guards, and form failure states.
-There is no TypeScript compilation step; ESLint, integration tests, and Vite's
-production build validate the JavaScript implementation.
+## Docker Setup
 
-## Production
+1. Ensure `backend/.env` is configured (when connecting to services on the host machine, use `host.docker.internal` instead of `localhost`).
+2. Build and start the containers:
+   ```sh
+   docker compose up -d --build
+   ```
+3. Access the frontend at **http://localhost** (Nginx on port `80` serves `frontend/dist` and proxies `/api` to `backend:5001`).
 
-`npm run build` creates `frontend/dist`. Serve it with an HTTPS reverse proxy that:
+## Production Deployment Overview
 
-1. Proxies `/api/*` to the Express API, without stripping the `/api` prefix.
-2. Serves the Vite output and falls back to `index.html` for frontend routes.
-3. Keeps the frontend and API on **the same origin**.
+- **Frontend (Vercel):** Serves the Vite production build and rewrites `/api/:path*` to `https://downbot-backend-os9r.onrender.com/api/:path*` via [vercel.json](./vercel.json), keeping browser requests same-origin without CORS.
+- **Backend (Render):** Runs Express with `app.set('trust proxy', 1)` in [backend/src/app.js](./backend/src/app.js) so `express-rate-limit` reads client IPs accurately behind Render's proxy.
+- **CI (GitHub Actions):** [.github/workflows/ci.yml](./.github/workflows/ci.yml) runs on pushes and PRs to `main` (`npm ci`, `npm run lint`, `npm test -w backend`, `npm test -w frontend`, `npm run build`, and Docker image builds for both services).
 
-Set `NODE_ENV=production` in the backend environment, provide MongoDB and two
-strong secrets, and run `npm start`. The API does not serve frontend static files,
-and Vite's development proxy is not a production server. The start script reads
-`backend/.env`; infrastructure-provided variables take precedence.
-Before deploying behind a proxy, configure Express `trust proxy` for the actual
-trusted proxy topology so IP rate limiting is correct; do not blindly trust all proxies.
+## Known Limitations
 
-## Design
+- `knowledge.api.js` `list()` currently calls `request('/')` (`/api/v1/knowledge/`), which can trigger a trailing-slash redirect behind Vercel rewrites (recommended fix: `request('')`).
+- Rate limiting (`credentialsLimiter`: 30 failed attempts per 15 minutes on `/register` and `/login`) uses an in-memory store; multi-instance deployments require a shared store.
+- OpenClaw deep research validates loopback port `18789` only (`127.0.0.1` / `localhost`), making it a **local-only** integration unless an OpenClaw Gateway runs on the same host loopback in production.
+- n8n report delivery defaults to `http://localhost:5678/webhook/research-report-delivery` for local development; in hosted production (Render), `N8N_WEBHOOK_URL` must point to a publicly reachable `http`/`https` n8n instance.
+- Frontend Knowledge Hub (`features/knowledge/`) does not yet have automated Vitest unit/UI tests, and route-level HTTP tests for `conversation.routes.js` are not yet implemented.
+- Theme follows OS `prefers-color-scheme` automatically via semantic CSS tokens in `frontend/src/styles.css`.
 
-The [Google Stitch design](https://stitch.withgoogle.com/projects/11127232767386413252)
-provided the off-white canvas, sage editorial panel, forest-green controls,
-stacked-card artwork, and generous split layout. Registration and account views
-share that visual language. Tailwind CSS styles the implementation; fonts are
-self-hosted. AI model names on the account page describe the future direction,
-not available integrations.
-
-Light and dark themes follow the operating system's `prefers-color-scheme`
-setting automatically. All colors are semantic tokens in
-`frontend/src/styles.css`; the dark palette overrides those tokens in one media
-query, so components never hard-code colors.
-
-See [backend API documentation](./backend/README.md) for all request/response examples.
+See [backend/README.md](./backend/README.md) for backend architecture and endpoint contracts.

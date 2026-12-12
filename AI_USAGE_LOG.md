@@ -1,0 +1,15 @@
+# AI Usage Log
+
+This log documents AI-assisted development activities for the **DownBot** repository based on verifiable project evidence. Any details not directly observable in the repository are marked **Needs confirmation**.
+
+| Activity | AI Tool | AI Contribution | Human Verification |
+| --- | --- | --- | --- |
+| Initial UI design & layout reference | Google Stitch (referenced in prior `README.md`) | Provided visual design reference (off-white canvas, sage panel, forest-green controls, split layout) | Needs confirmation |
+| Backend boilerplate adaptation | Needs confirmation | Reported in prior `README.md` as adapted from `backend-boilerplate` to JavaScript ESM with JSDoc contracts (Needs confirmation) | Needs confirmation |
+| Security & testing gap inspection (read-only) | Antigravity | Identified gaps (no CORS middleware, rate limiting limited to auth credentials, missing conversation route and Knowledge Hub frontend tests); no files were modified during inspection; ran `npm test -w frontend` (21/21 passing) | Needs confirmation |
+| Dockerization (`Dockerfile`s, `nginx.conf`, `docker-compose.yml`, `.dockerignore`) | Antigravity | Created multi-stage frontend Dockerfile, backend Dockerfile, Nginx `/api` proxy config, and Compose orchestration | Locally verified `docker compose up -d --build` and container health checks against MongoDB Atlas (`downbot` DB); production Docker deployment not tested |
+| Lazy Tavily MCP initialization (`conversation.controller.js`) | Antigravity | Moved `MCPAdapter` construction and `listTools()` out of module top-level into lazy `getMcpTools()` with caching, request deduplication, and empty-list fallback | Verified locally via `npm test -w backend` (38/38 passing) and local Docker container startup |
+| Backend test & timeout fixes (`auth.middleware.js`, `openclaw.service.js`, `report.service.js`) | Antigravity | Fixed `requireAuth` user lookup, OpenClaw `/v1/responses` input array format, and removed `timeoutHandle.unref?.()` causing CI test cancellations | Verified locally via `npm test -w backend` (38/38 passing), `npm test -w frontend` (21/21 passing), `npm run lint`, and `npm run build` |
+| GitHub Actions CI workflow (`.github/workflows/ci.yml`) | Antigravity | Created CI workflow for lint, backend/frontend tests, Vite build, and Docker image builds using dummy CI env vars | Validated YAML syntax locally with `js-yaml`; execution on GitHub Actions: Needs confirmation |
+| Deployment configuration (`vercel.json`, `trust proxy` in `app.js`) | Antigravity | Added root `vercel.json` `/api/:path*` rewrite to Render backend and `app.set('trust proxy', 1)` in Express; audited frontend trailing-slash API calls | Inspected configuration; final Vercel redeployment and end-to-end production verification: Needs confirmation |
+| Documentation (`README.md`, `backend/README.md`, `AI_USAGE_LOG.md`) | Antigravity | Updated root and backend documentation to match the codebase and created this AI usage log | Needs confirmation |
