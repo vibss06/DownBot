@@ -1,33 +1,41 @@
-const BASE_URL = '/api/v1/conversation';
+const BASE_URL = "/api/v1/conversation";
 
 export class ConversationApiError extends Error {
   constructor(message, status = null) {
     super(message);
-    this.name = 'ConversationApiError';
+    this.name = "ConversationApiError";
     this.status = status;
   }
 }
 
 export function getConversationError(error) {
   if (error instanceof ConversationApiError) return error.message;
-  if (error instanceof TypeError) return 'We could not reach Downbot. Check your connection and try again.';
-  console.error('Unexpected conversation error:', error);
-  return 'Something went wrong. Please try again.';
+  if (error instanceof TypeError)
+    return "We could not reach Downbot. Check your connection and try again.";
+  console.error("Unexpected conversation error:", error);
+  return "Something went wrong. Please try again.";
 }
 
 async function toApiError(response) {
   let body = null;
-  try { body = await response.json(); } catch { /* Non-JSON error bodies fall back to a generic message. */ }
-  if (body?.success === false && typeof body.message === 'string') {
+  try {
+    body = await response.json();
+  } catch {
+    /* Non-JSON error bodies fall back to a generic message. */
+  }
+  if (body?.success === false && typeof body.message === "string") {
     return new ConversationApiError(body.message, response.status);
   }
-  return new ConversationApiError('Downbot is temporarily unavailable. Please try again.', response.status);
+  return new ConversationApiError(
+    "Downbot is temporarily unavailable. Please try again.",
+    response.status,
+  );
 }
 
 export function normalizeConversation(conversation) {
   return {
     id: String(conversation.id ?? conversation._id),
-    title: conversation.title || 'New conversation',
+    title: conversation.title || "New conversation",
     createdAt: conversation.createdAt ?? null,
   };
 }
@@ -43,21 +51,25 @@ export function normalizeMessage(message) {
 
 // LangChain chunks are usually strings but can be arrays of content parts.
 export function chunkText(chunk) {
-  if (typeof chunk === 'string') return chunk;
-  if (Array.isArray(chunk)) return chunk.map((part) => (typeof part === 'string' ? part : part?.text ?? '')).join('');
-  return '';
+  if (typeof chunk === "string") return chunk;
+  if (Array.isArray(chunk))
+    return chunk
+      .map((part) => (typeof part === "string" ? part : (part?.text ?? "")))
+      .join("");
+  return "";
 }
 
 /** Reads a text/event-stream body and yields each JSON `data:` payload. */
 export async function* readServerSentEvents(body) {
   const reader = body.getReader();
   const decoder = new TextDecoder();
-  let buffer = '';
+  let buffer = "";
   const parse = (block) => {
-    const data = block.split(/\r?\n/)
-      .filter((line) => line.startsWith('data:'))
+    const data = block
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
       .map((line) => line.slice(5).trimStart())
-      .join('\n');
+      .join("\n");
     return data ? JSON.parse(data) : null;
   };
   try {
@@ -65,7 +77,7 @@ export async function* readServerSentEvents(body) {
       const { done, value } = await reader.read();
       buffer += decoder.decode(value, { stream: !done });
       const blocks = buffer.split(/\r?\n\r?\n/);
-      buffer = done ? '' : blocks.pop();
+      buffer = done ? "" : blocks.pop();
       for (const block of blocks) {
         const event = parse(block);
         if (event) yield event;
@@ -77,12 +89,21 @@ export async function* readServerSentEvents(body) {
   }
 }
 
-export function createConversationApi({ getAccessToken, refresh, onExpired, fetchImpl = (...args) => fetch(...args) }) {
+export function createConversationApi({
+  getAccessToken,
+  refresh,
+  onExpired,
+  fetchImpl = (...args) => fetch(...args),
+}) {
   async function request(path, init = {}, retried = false) {
     const token = getAccessToken();
-    const headers = { Accept: 'application/json', ...init.headers };
+    const headers = { Accept: "application/json", ...init.headers };
     if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await fetchImpl(`${BASE_URL}${path}`, { ...init, headers, credentials: 'include' });
+    const response = await fetchImpl(`${BASE_URL}${path}`, {
+      ...init,
+      headers,
+      credentials: "include",
+    });
     if (response.status !== 401 || retried) {
       if (!response.ok) throw await toApiError(response);
       return response;
@@ -92,8 +113,11 @@ export function createConversationApi({ getAccessToken, refresh, onExpired, fetc
       if (!getAccessToken() || getAccessToken() === token) await refresh();
     } catch (error) {
       if (error.response?.status === 401) {
-        onExpired('Your session has expired. Please sign in again.');
-        throw new ConversationApiError('Your session has expired. Please sign in again.', 401);
+        onExpired("Your session has expired. Please sign in again.");
+        throw new ConversationApiError(
+          "Your session has expired. Please sign in again.",
+          401,
+        );
       }
       throw error;
     }
@@ -102,14 +126,18 @@ export function createConversationApi({ getAccessToken, refresh, onExpired, fetc
 
   return {
     async list() {
-      const { data } = await (await request('/')).json();
+      const { data } = await (await request("")).json();
       return data.conversations.map(normalizeConversation);
     },
     async messages(conversationId) {
-      const { data } = await (await request(`/messages/${encodeURIComponent(conversationId)}`)).json();
+      const { data } = await (
+        await request(`/messages/${encodeURIComponent(conversationId)}`)
+      ).json();
       return data.messages
         .map(normalizeMessage)
-        .filter((message) => message.role === 'user' || message.role === 'assistant');
+        .filter(
+          (message) => message.role === "user" || message.role === "assistant",
+        );
     },
     /**
      * Streams an AI reply. Calls `onConversation` once with `{ id, title }`, then `onToken` per chunk.
@@ -117,15 +145,22 @@ export function createConversationApi({ getAccessToken, refresh, onExpired, fetc
     async send({ content, conversationId, signal, onConversation, onToken }) {
       const body = { content };
       if (conversationId) body.conversation = conversationId;
-      const response = await request('/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      const response = await request("/", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "text/event-stream",
+        },
         body: JSON.stringify(body),
         signal,
       });
       for await (const event of readServerSentEvents(response.body)) {
-        if (event.conversationId) onConversation({ id: String(event.conversationId), title: event.title || 'New conversation' });
-        else if ('chunk' in event) {
+        if (event.conversationId)
+          onConversation({
+            id: String(event.conversationId),
+            title: event.title || "New conversation",
+          });
+        else if ("chunk" in event) {
           const text = chunkText(event.chunk);
           if (text) onToken(text);
         }
@@ -136,7 +171,7 @@ export function createConversationApi({ getAccessToken, refresh, onExpired, fetc
      */
     async sendReport({ conversationId, recipientMode, customEmail }) {
       const body = { recipientMode };
-      if (recipientMode === 'custom') {
+      if (recipientMode === "custom") {
         body.customEmail = customEmail;
       }
 
@@ -144,18 +179,21 @@ export function createConversationApi({ getAccessToken, refresh, onExpired, fetc
       const timeoutId = setTimeout(() => controller.abort(), 65000);
 
       try {
-        const response = await request(`/${encodeURIComponent(conversationId)}/report`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
+        const response = await request(
+          `/${encodeURIComponent(conversationId)}/report`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          },
+        );
         const { data } = await response.json();
         return data;
       } catch (error) {
-        if (error?.name === 'AbortError') {
+        if (error?.name === "AbortError") {
           throw new ConversationApiError(
-            'Report delivery timed out. Please check Google Drive or your email before trying again.',
+            "Report delivery timed out. Please check Google Drive or your email before trying again.",
             504,
           );
         }
