@@ -119,16 +119,23 @@ export async function runOpenClawResearch({
         "x-openclaw-agent-id": resolvedAgentId,
       },
       body: JSON.stringify({
-        model: `openclaw/${resolvedAgentId}`,
-        input: [{ role: "user", content: trimmedQuery }],
+        model: "openclaw",
+        input: trimmedQuery,
       }),
       signal: controller.signal,
     });
 
     if (!response.ok) {
+      const errorBody = await response.text();
+
+      console.error("[OpenClaw Research Error]", {
+        status: response.status,
+        body: errorBody,
+      });
+
       return {
         ok: false,
-        message: `OpenClaw deep research failed with status ${response.status}.`,
+        message: `OpenClaw deep research failed (${response.status}): ${errorBody.slice(0, 1000)}`,
       };
     }
 
