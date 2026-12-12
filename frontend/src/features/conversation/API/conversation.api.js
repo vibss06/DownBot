@@ -145,7 +145,7 @@ export function createConversationApi({
     async send({ content, conversationId, signal, onConversation, onToken }) {
       const body = { content };
       if (conversationId) body.conversation = conversationId;
-      const response = await request("/", {
+      const response = await request("", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
